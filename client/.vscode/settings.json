@@ -1,0 +1,13 @@
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+
+  // must be a STRING in your VS Code build
+  "editor.codeActionsOnSave": {
+    "source.organizeImports": "always"
+  },
+
+  "files.eol": "\n",
+  "terminal.integrated.defaultProfile.windows": "PowerShell",
+  "prettier.printWidth": 100
+}
