@@ -1,3 +1,5 @@
-import { http } from "./http";
-// student-only courts (placeholder list so it never crashes)
-export const apiCourts = () => http.get("/api/courts").then((r) => r.data);
+import { get, post, del } from './http.js';
+export const occupancy = (type,date)=> get('/courts/occupancy',{type,date});
+export const reserve = (b)=> post('/courts/reserve', b);
+export const cancel = (id)=> del(`/courts/reservations/${id}`);
+export const myToday = ()=> get('/courts/mine/today');

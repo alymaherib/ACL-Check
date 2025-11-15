@@ -1,2 +1,4 @@
-import { http } from "./http";
-export const apiAllEvents = () => http.get("/api/events").then((r) => r.data);
+import { get } from './http.js';
+export const list = ()=> get('/events');
+export const search = (q)=> get('/events/search', q);
+export const byId = (id)=> get(`/events/${id}`);

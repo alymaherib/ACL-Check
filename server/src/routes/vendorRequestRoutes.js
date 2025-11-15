@@ -1,28 +1,22 @@
-import { Router } from "express";
-import { requireAuth } from "../middleware/auth.js";
-import { requireRole } from "../middleware/requireRole.js";
-import { Roles } from "../models/User.js";
+import { Router } from 'express';
+import { auth } from '../middleware/auth.js';
+import requireRole, { Roles } from '../middleware/requireRole.js';
 import {
-  createBazaarRequest,
-  createPlatformRequest,
-  listMyRequests,
-  listPending,
-  acceptRequest,
-  rejectRequest,
-} from "../controllers/vendorRequestController.js";
+  createBazaarRequest, createPlatformRequest, decideVendorRequest,
+  platformOccupancy, respondToSuggestion, listAllVendorRequests,
+} from '../controllers/vendorRequestController.js';
 
 const r = Router();
+r.use(auth);
 
-/** Vendor self-service */
-r.use("/me", requireAuth, requireRole(Roles.VENDOR));
-r.post("/me/bazaar", createBazaarRequest);
-r.post("/me/platform", createPlatformRequest);
-r.get("/me", listMyRequests);
+r.post('/bazaar', requireRole(Roles.VENDOR), createBazaarRequest);
+r.post('/platform', requireRole(Roles.VENDOR), createPlatformRequest);
+r.patch('/:id/respond-suggestion', requireRole(Roles.VENDOR), respondToSuggestion);
 
-/** Admin/EO queue */
-r.use("/queue", requireAuth, requireRole(Roles.ADMIN, Roles.EVENT_OFFICE));
-r.get("/queue", listPending);
-r.post("/queue/:id/accept", acceptRequest);
-r.post("/queue/:id/reject", rejectRequest);
+r.get('/platform/occupancy', platformOccupancy);
+
+// shared queue
+r.get('/all', requireRole(Roles.ADMIN, Roles.EVENT_OFFICE), listAllVendorRequests);
+r.post('/:id/decision', requireRole(Roles.ADMIN, Roles.EVENT_OFFICE), decideVendorRequest);
 
 export default r;

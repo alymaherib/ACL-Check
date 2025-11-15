@@ -1,96 +1,111 @@
-import bcrypt from "bcryptjs";
-import Joi from "joi";
-import { User, Roles } from "../models/User.js";
-import { signToken } from "../utils/jwt.js";
-import { sendUserVerificationEmail } from "./verificationController.js";
+import bcrypt from 'bcryptjs';
+import validator from 'validator';
+import { User, Roles } from '../models/User.js';
+import { signToken } from '../utils/jwt.js';
+import { sendVerificationEmail, makeVerificationWindow, verifiedRedirectUrl } from '../utils/verification.js';
 
-const registerSchema = Joi.object({
-  email: Joi.string().email().required(),
-  password: Joi.string().min(6).required(),
-  role: Joi.string().valid(...Object.values(Roles)).required(),
-  firstName: Joi.string().min(1).max(60).required(),
-  lastName: Joi.string().min(1).max(60).required(),
-  studentId: Joi.string().allow(null, ""),
-  staffId: Joi.string().allow(null, ""),
-  companyName: Joi.string().allow(null, ""),
-});
-const loginSchema = Joi.object({
-  email: Joi.string().email().required(),
-  password: Joi.string().required(),
-});
+const isGuc = (email) => email.toLowerCase().endsWith('@guc.edu.eg');
+const isStudentGuc = (email) => email.toLowerCase().endsWith('@student.guc.edu.eg');
 
-function domainOkForRole(email, role) {
-  const em = String(email || "").toLowerCase();
-  if (role === Roles.STUDENT) return em.endsWith("student.guc.edu.eg");
-  if ([Roles.STAFF, Roles.TA, Roles.PROFESSOR].includes(role))
-    return em.endsWith("@guc.edu.eg") || em.endsWith("guc.edu.eg");
-  return true;
+function assertSignupByRole(body) {
+  const { role } = body;
+  if (!role) throw new Error('Role is required');
+  switch (role) {
+    case Roles.STUDENT:
+      if (!isStudentGuc(body.email)) throw new Error('Student email must end with @student.guc.edu.eg');
+      if (!body.studentId) throw new Error('studentId is required');
+      if (!body.firstName || !body.lastName) throw new Error('First & last name required');
+      return { mustVerifyMail: true, verified: false };
+    case Roles.STAFF:
+    case Roles.PROFESSOR:
+      if (!isGuc(body.email)) throw new Error(`${role} email must end with @guc.edu.eg`);
+      if (!body.staffId) throw new Error('staffId is required');
+      if (!body.firstName || !body.lastName) throw new Error('First & last name required');
+      return { mustVerifyMail: true, verified: false };
+    case Roles.TA:
+      if (!(isGuc(body.email) || isStudentGuc(body.email))) {
+        throw new Error('TA email must be @guc.edu.eg or @student.guc.edu.eg');
+      }
+      if (!body.staffId) throw new Error('staffId is required');
+      if (!body.firstName || !body.lastName) throw new Error('First & last name required');
+      return { mustVerifyMail: true, verified: false };
+    case Roles.VENDOR:
+      if (!body.companyName) throw new Error('companyName is required');
+      return { mustVerifyMail: false, verified: true };
+    case Roles.EVENT_OFFICE:
+    case Roles.ADMIN:
+      if (!isGuc(body.email)) throw new Error('Email must end with @guc.edu.eg');
+      return { mustVerifyMail: false, verified: true };
+    default:
+      throw new Error('Invalid role');
+  }
 }
 
-export async function register(req, res, next) {
+export async function signup(req, res, next) {
   try {
-    const { value, error } = registerSchema.validate(req.body);
-    if (error) return res.status(400).json({ message: error.message });
+    const { email, password, role } = req.body;
+    if (!validator.isEmail(email || '')) throw new Error('Valid email required');
+    if (!password || String(password).length < 6) throw new Error('Password >= 6 chars');
 
-    const { email, password, role } = value;
-    if (!domainOkForRole(email, role))
-      return res.status(400).json({ message: "Email domain does not match selected role" });
+    const flags = assertSignupByRole(req.body);
+    const hashed = await bcrypt.hash(password, 10);
 
-    const exists = await User.findOne({ email: email.toLowerCase() });
-    if (exists) return res.status(409).json({ message: "Email already in use" });
-
-    const isAcademic = [Roles.STAFF, Roles.TA, Roles.PROFESSOR].includes(role);
-    const needsVerification = role === Roles.STUDENT || isAcademic;
-    const isVendor = role === Roles.VENDOR;
-
-    const passwordHash = await bcrypt.hash(password, 10);
     const user = await User.create({
+      ...req.body,
       email: email.toLowerCase(),
-      passwordHash,
+      password: hashed,
       role,
-      firstName: value.firstName,
-      lastName: value.lastName,
-      studentId: role === Roles.STUDENT ? value.studentId : undefined,
-      staffId: isAcademic ? value.staffId : undefined,
-      companyName: isVendor ? value.companyName : undefined,
-      createdByAdmin: false,
-      mustVerifyViaEmail: needsVerification,
-      verified: isVendor ? true : false,
+      ...flags
     });
 
-    if (role === Roles.STUDENT) {
-      await sendUserVerificationEmail(user, { requestedBy: "signup" });
-      console.log(`👩‍🎓 [VERIFY] Student signup — mail sent to ${user.email}`);
+    // auto-verify flow (email link) for STUDENT
+    if (user.role === Roles.STUDENT && user.mustVerifyMail) {
+      const { token, expires } = makeVerificationWindow();
+      user.emailVerificationToken = token;
+      user.emailVerificationExpires = expires;
+      await user.save();
+      await sendVerificationEmail(user, token, { reason: 'signup' });
     }
 
-    const token = signToken(user);
-    return res.status(201).json({ token, user: { id: user._id, email: user.email, role: user.role } });
-  } catch (e) { next(e); }
+    res.status(201).json({ message: 'Signed up', userId: user._id });
+  } catch (err) { next(err); }
 }
 
 export async function login(req, res, next) {
   try {
-    const { value, error } = loginSchema.validate(req.body);
-    if (error) return res.status(400).json({ message: error.message });
+    const { email, password } = req.body;
+    const u = await User.findOne({ email: (email || '').toLowerCase() });
+    if (!u) throw new Error('Invalid credentials');
+    const ok = await bcrypt.compare(password || '', u.password);
+    if (!ok) throw new Error('Invalid credentials');
 
-    const user = await User.findOne({ email: value.email.toLowerCase() });
-    if (!user) return res.status(401).json({ message: "Invalid email or password" });
+    if (u.blocked) throw new Error('Account is blocked');
 
-    const ok = await bcrypt.compare(value.password, user.passwordHash);
-    if (!ok) return res.status(401).json({ message: "Invalid email or password" });
+    const r = String(u.role).toLowerCase();
+    const privileged = new Set([Roles.VENDOR, Roles.ADMIN, Roles.EVENT_OFFICE]);
+    if (privileged.has(r) && !u.verified) throw new Error('Account requires admin verification');
 
-    if (user.blocked) return res.status(403).json({ message: "Account is blocked" });
-    if (user.mustVerifyViaEmail && !user.verified)
-      return res.status(403).json({ message: "Email not verified yet" });
+    if (u.mustVerifyMail && !u.verified) throw new Error('Please verify your email');
 
-    const token = signToken(user);
-    return res.json({
-      token,
-      user: { id: user._id, email: user.email, role: user.role, firstName: user.firstName, lastName: user.lastName },
-    });
+    const token = signToken({ id: u._id, role: u.role, email: u.email, firstName: u.firstName, lastName: u.lastName });
+    res.json({ token, role: u.role });
   } catch (e) { next(e); }
 }
 
-export async function me(req, res) {
-  return res.json({ user: req.user });
+export async function verifyEmail(req, res, next) {
+  try {
+    const { token } = req.params;
+    const u = await User.findOne({
+      emailVerificationToken: token,
+      emailVerificationExpires: { $gt: new Date() }
+    });
+    if (!u) throw new Error('Invalid/expired verification link');
+
+    u.verified = true;
+    u.emailVerificationToken = undefined;
+    u.emailVerificationExpires = undefined;
+    await u.save();
+
+    return res.redirect(verifiedRedirectUrl());
+  } catch (e) { next(e); }
 }

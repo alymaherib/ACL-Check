@@ -1,43 +1,9 @@
-import http from "./http";
+import { get, post, patch } from './http.js';
+export const bazaars = (openOnly=true,page=1)=> get('/vendor/bazaars',{openOnly,page});
+export const myEvents = ()=> get('/vendor/me/events');
 
-/** POST /api/vendor/request */
-export async function createPlatformRequest(payload) {
-  try {
-    const { data } = await http.post("/vendor/request", payload);
-    return data;
-  } catch (err) {
-    const msg =
-      err?.response?.data?.message ||
-      err?.message ||
-      "Route not found: POST /api/vendor/request";
-    throw new Error(msg);
-  }
-}
-
-/** GET /api/vendor/requests/mine */
-export async function getMyRequests() {
-  try {
-    const { data } = await http.get("/vendor/requests/mine");
-    return data?.items || [];
-  } catch (err) {
-    const msg =
-      err?.response?.data?.message ||
-      err?.message ||
-      "Route not found: GET /api/vendor/requests/mine";
-    throw new Error(msg);
-  }
-}
-
-/** GET /api/vendor/events/mine (optional) */
-export async function getMyEvents() {
-  try {
-    const { data } = await http.get("/vendor/events/mine");
-    return data?.items || [];
-  } catch (err) {
-    const msg =
-      err?.response?.data?.message ||
-      err?.message ||
-      "Route not found: GET /api/vendor/events/mine";
-    throw new Error(msg);
-  }
-}
+export const createBazaarReq = (b)=> post('/vendor-requests/bazaar', b);
+export const createPlatformReq = (b)=> post('/vendor-requests/platform', b);
+export const respondSuggestion = (id, action)=> patch(`/vendor-requests/${id}/respond-suggestion`, { action });
+export const occupancy = (from,to)=> get('/vendor-requests/platform/occupancy', { from, to });
+export const allQueueShared = ()=> get('/vendor-requests/all');

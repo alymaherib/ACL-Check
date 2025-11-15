@@ -1,27 +1,33 @@
+import { Router } from "express";
+
 import authRoutes from "./authRoutes.js";
+import publicRoutes from "./publicRoutes.js";
+import meRoutes from "./meRoutes.js";
 import adminRoutes from "./adminRoutes.js";
-import adminRegistrationsRoutes from "./adminRegistrations.routes.js";
-import courtsRoutes from "./courtsRoutes.js";
 import eventOfficeRoutes from "./eventOfficeRoutes.js";
-import eventsRoutes from "./eventsRoutes.js";
-import gymRoutes from "./gymRoutes.js";
-import registrationRoutes from "./registrationRoutes.js";
-import userRoutes from "./userRoutes.js";
 import vendorRoutes from "./vendorRoutes.js";
 import vendorRequestRoutes from "./vendorRequestRoutes.js";
+import registrationRoutes from "./registrationRoutes.js";
+import gymRoutes from "./gymRoutes.js";
+import courtsRoutes from "./courtsRoutes.js";
+import eventRoutes from "./eventRoutes.js";
 import workshopRoutes from "./workshopRoutes.js";
+import profRoutes from "./profRoutes.js";
 
-export default function mountRoutes(app) {
-  app.use("/api/auth", authRoutes);
-  app.use("/api/admin", adminRoutes);
-  app.use("/api/admin/registrations", adminRegistrationsRoutes);
-  app.use("/api/courts", courtsRoutes);
-  app.use("/api/event-office", eventOfficeRoutes);
-  app.use("/api/events", eventsRoutes);
-  app.use("/api/gym", gymRoutes);
-  app.use("/api/registrations", registrationRoutes);
-  app.use("/api/users", userRoutes);
-  app.use("/api/vendor", vendorRoutes);
-  app.use("/api/vendor-requests", vendorRequestRoutes);
-  app.use("/api/workshops", workshopRoutes);
-}
+const router = Router();
+
+router.use("/auth", authRoutes);
+router.use("/public", publicRoutes);
+router.use("/me", meRoutes);
+router.use("/admin", adminRoutes);
+router.use("/eo", eventOfficeRoutes);
+router.use("/vendor", vendorRoutes);
+router.use("/vendor-requests", vendorRequestRoutes);
+router.use("/registrations", registrationRoutes);
+router.use("/gym", gymRoutes);
+router.use("/courts", courtsRoutes);
+router.use("/events", eventRoutes);
+router.use("/workshops", workshopRoutes);
+router.use("/prof", profRoutes);
+
+export default router;

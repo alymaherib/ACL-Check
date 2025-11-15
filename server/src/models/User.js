@@ -1,6 +1,4 @@
-import mongoose from "mongoose";
-import validator from "validator";
-
+import mongoose from 'mongoose';
 const { Schema } = mongoose;
 
 export const Roles = Object.freeze({
@@ -15,44 +13,34 @@ export const Roles = Object.freeze({
 
 const userSchema = new Schema(
   {
-    email: {
-      type: String,
-      required: true,
-      lowercase: true,
-      unique: true,
-      trim: true,
-      validate: { validator: (v) => validator.isEmail(String(v || "")) },
-    },
-    passwordHash: { type: String, required: true },
-    role: {
-      type: String,
-      enum: Object.values(Roles),
-      required: true,
-    },
+    role: { type: String, enum: Object.values(Roles), required: true, lowercase: true },
 
-    firstName: { type: String, default: "" },
-    lastName: { type: String, default: "" },
+    firstName: { type: String, trim: true },
+    lastName:  { type: String, trim: true },
+    name:      { type: String, trim: true },
 
-    // academic & student IDs
-    studentId: { type: String },
-    staffId: { type: String },
+    email:     { type: String, required: true, unique: true, lowercase: true, trim: true },
+    password:  { type: String, required: true },
 
-    // vendor
+    studentId:   { type: String },
+    staffId:     { type: String },
     companyName: { type: String },
 
-    // flags
-    createdByAdmin: { type: Boolean, default: false },
-    verified: { type: Boolean, default: false },
-    verifiedAt: { type: Date },
-    mustVerifyViaEmail: { type: Boolean, default: false },
-    blocked: { type: Boolean, default: false },
+    verified:       { type: Boolean, default: false },
+    mustVerifyMail: { type: Boolean, default: false },
+    blocked:        { type: Boolean, default: false },
+
+    emailVerificationToken:   { type: String },
+    emailVerificationExpires: { type: Date },
   },
   { timestamps: true }
 );
 
-// Helpful virtual
-userSchema.virtual("name").get(function () {
-  return [this.firstName, this.lastName].filter(Boolean).join(" ");
+userSchema.index({ role: 1 });
+
+userSchema.virtual('displayName').get(function () {
+  return this.name || [this.firstName, this.lastName].filter(Boolean).join(' ').trim();
 });
 
-export const User = mongoose.models.User || mongoose.model("User", userSchema);
+export const User = mongoose.model('User', userSchema);
+export default User;

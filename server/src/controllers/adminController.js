@@ -1,216 +1,213 @@
-// server/src/controllers/adminController.js
-import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
-import dayjs from "dayjs";
+import bcrypt from 'bcryptjs';
+import validator from 'validator';
+import { User, Roles } from '../models/User.js';
+import { Event } from '../models/Event.js';
+import { Registration } from '../models/Registration.js';
+import { VendorRequest } from '../models/VendorRequest.js';
+import { sendVerificationEmail, makeVerificationWindow } from '../utils/verification.js';
+import { cascadeDeleteEvent } from './eventOfficeController.js';
+import { sendMail } from '../services/mailer.js';
 
-// Robust import for User — supports both default and named exports
-import * as UserModel from "../models/User.js";
-const User = UserModel.default || UserModel.User;
+const isGuc = (email) => String(email || '').toLowerCase().endsWith('@guc.edu.eg');
+const isStudentGuc = (email) => String(email || '').toLowerCase().endsWith('@student.guc.edu.eg');
 
-let RegistrationModel = null;
-let VendorRequestModel = null;
+function validateAdminCreate(body) {
+  const role = String(body.role || '').toLowerCase();
+  const email = String(body.email || '').toLowerCase();
 
-async function lazy(path, nameCandidates = []) {
+  if (!role) throw new Error('Role is required');
+  if (!validator.isEmail(email)) throw new Error('Valid email required');
+
+  switch (role) {
+    case Roles.STUDENT:
+      if (!isStudentGuc(email)) throw new Error('Student email must be @student.guc.edu.eg');
+      if (!body.studentId) throw new Error('studentId is required');
+      if (!body.firstName || !body.lastName) throw new Error('First & last name required');
+      return { mustVerifyMail: true, verified: false };
+    case Roles.STAFF:
+    case Roles.PROFESSOR:
+      if (!isGuc(email)) throw new Error(`${role} email must be @guc.edu.eg`);
+      if (!body.staffId) throw new Error('staffId is required');
+      if (!body.firstName || !body.lastName) throw new Error('First & last name required');
+      return { mustVerifyMail: true, verified: false };
+    case Roles.TA:
+      if (!(isGuc(email) || isStudentGuc(email))) {
+        throw new Error('TA email must be @guc.edu.eg or @student.guc.edu.eg');
+      }
+      if (!body.staffId) throw new Error('staffId is required');
+      if (!body.firstName || !body.lastName) throw new Error('First & last name required');
+      return { mustVerifyMail: true, verified: false };
+    case Roles.VENDOR:
+      if (!body.companyName) throw new Error('companyName is required');
+      return { mustVerifyMail: false, verified: true };
+    case Roles.EVENT_OFFICE:
+    case Roles.ADMIN:
+      if (!isGuc(email)) throw new Error('Email must end with @guc.edu.eg');
+      return { mustVerifyMail: false, verified: true };
+    default:
+      throw new Error('Invalid role');
+  }
+}
+
+// Users
+export async function listUsers(req, res, next) {
   try {
-    const mod = await import(path);
-    if (mod.default) return mod.default;
-    for (const n of nameCandidates) {
-      if (mod[n]) return mod[n];
+    const users = await User.find().select('-password').lean();
+    const stats = {
+      total: users.length,
+      blocked: users.filter(u => u.blocked).length,
+      unverified: users.filter(u => !u.verified).length
+    };
+    res.json({ users, stats });
+  } catch (e) { next(e); }
+}
+
+export async function createUserByAdmin(req, res, next) {
+  try {
+    const { role, email, password } = req.body;
+    if (!password || String(password).length < 6) throw new Error('Password >= 6 chars');
+
+    const flags = validateAdminCreate(req.body);
+    const hashed = await bcrypt.hash(password, 10);
+
+    const u = await User.create({
+      ...req.body,
+      email: String(email).toLowerCase(),
+      password: hashed,
+      role,
+      ...flags
+    });
+
+    // Auto-send verification only for STUDENT
+    if (String(role).toLowerCase() === Roles.STUDENT) {
+      const { token, expires } = makeVerificationWindow();
+      u.emailVerificationToken = token;
+      u.emailVerificationExpires = expires;
+      await u.save();
+      await sendVerificationEmail(u, token);
     }
-    return null;
-  } catch {
-    return null;
-  }
+
+    res.status(201).json({ id: u._id });
+  } catch (e) { next(e); }
 }
 
-function isAcademic(role) {
-  return ["student", "staff", "ta", "professor"].includes(String(role).toLowerCase());
+export async function toggleBlock(req, res, next) {
+  try {
+    if (String(req.user.id) === String(req.params.id)) throw new Error('Cannot block/unblock yourself');
+    const u = await User.findById(req.params.id);
+    if (!u) return res.status(404).json({ message: 'Not found' });
+    u.blocked = !u.blocked;
+    await u.save();
+    res.json({ blocked: u.blocked });
+  } catch (e) { next(e); }
 }
 
-export async function listUsers(req, res) {
-  const meId = String(req.user?.id || "");
-  const users = await User.find({}, "firstName lastName email role verified blocked").lean();
-  const withFlags = users.map((u) => ({
-    ...u,
-    isSelf: String(u._id) === meId,
-  }));
-  res.json({ users: withFlags });
+export async function toggleVerify(req, res, next) {
+  try {
+    if (String(req.user.id) === String(req.params.id)) throw new Error('Cannot verify/unverify yourself');
+    const u = await User.findById(req.params.id);
+    if (!u) return res.status(404).json({ message: 'Not found' });
+    u.verified = !u.verified;
+    await u.save();
+    res.json({ verified: u.verified });
+  } catch (e) { next(e); }
 }
 
-export async function createOperator(req, res) {
-  const { role, firstName, lastName, email, password } = req.body || {};
-  const r = String(role || "").toLowerCase();
+export async function resendVerification(req, res, next) {
+  try {
+    const u = await User.findById(req.params.id);
+    if (!u) return res.status(404).json({ message: 'Not found' });
 
-  if (!["admin", "event_office"].includes(r)) {
-    return res.status(400).json({ message: "role must be 'admin' or 'event_office'" });
-  }
-  if (!/@guc\.edu\.eg$/i.test(email || "")) {
-    return res.status(400).json({ message: "email must be @guc.edu.eg" });
-  }
-
-  const exists = await User.findOne({ email });
-  if (exists) return res.status(409).json({ message: "Email already used" });
-
-  const passwordHash = await bcrypt.hash(String(password || ""), 10);
-  const u = await User.create({
-    role: r,
-    email,
-    passwordHash,
-    firstName,
-    lastName,
-    createdByAdmin: true,
-    verified: true,
-    mustVerifyViaEmail: false,
-    blocked: false,
-  });
-
-  res.status(201).json({ id: u._id, email: u.email, role: u.role, verified: u.verified });
-}
-
-export function blockUser(flag) {
-  return async (req, res) => {
-    const { id } = req.params;
-    if (String(id) === String(req.user.id)) {
-      return res.status(400).json({ message: "You cannot change your own block state" });
+    if (![Roles.STUDENT, Roles.STAFF, Roles.TA, Roles.PROFESSOR].includes(u.role)) {
+      return res.json({ ok: true });
     }
-    const u = await User.findByIdAndUpdate(id, { blocked: !!flag }, { new: true });
-    if (!u) return res.status(404).json({ message: "User not found" });
-    res.json({ ok: true, blocked: u.blocked });
-  };
+    const { token, expires } = makeVerificationWindow();
+    u.emailVerificationToken = token;
+    u.emailVerificationExpires = expires;
+    await u.save();
+    await sendVerificationEmail(u, token);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
 }
 
-export function verifyUser(flag) {
-  return async (req, res) => {
-    const { id } = req.params;
-    if (String(id) === String(req.user.id)) {
-      return res.status(400).json({ message: "You cannot change your own verify state" });
+export async function changeRole(req, res, next) {
+  try {
+    const u = await User.findById(req.params.id);
+    if (!u) return res.status(404).json({ message: 'Not found' });
+    const { role } = req.body;
+    if (![Roles.STAFF, Roles.TA, Roles.PROFESSOR].includes(role)) throw new Error('Target role must be staff/ta/professor');
+
+    if ([Roles.ADMIN, Roles.EVENT_OFFICE, Roles.VENDOR].includes(u.role)) {
+      throw new Error('Cannot change role of admin/EO/vendor here');
     }
-    const u = await User.findByIdAndUpdate(
-      id,
-      { verified: !!flag, mustVerifyViaEmail: false },
-      { new: true }
-    );
-    if (!u) return res.status(404).json({ message: "User not found" });
-    res.json({ ok: true, verified: u.verified });
-  };
+
+    u.role = role;
+    u.verified = false;
+    u.mustVerifyMail = true;
+
+    const { token, expires } = makeVerificationWindow();
+    u.emailVerificationToken = token;
+    u.emailVerificationExpires = expires;
+    await u.save();
+    await sendVerificationEmail(u, token);
+
+    if (role !== Roles.PROFESSOR) {
+      const myEvents = await Event.find({ type: 'workshop', creator: u._id });
+      for (const ev of myEvents) await cascadeDeleteEvent(ev, { notify: true });
+    }
+
+    res.json({ ok: true });
+  } catch (e) { next(e); }
 }
 
-export async function resendVerification(req, res) {
-  const { id } = req.params;
-  const u = await User.findById(id);
-  if (!u) return res.status(404).json({ message: "User not found" });
-  if (!isAcademic(u.role)) {
-    return res.status(400).json({ message: "Only academic roles get email verification" });
-  }
+export async function deleteUser(req, res, next) {
+  try {
+    if (String(req.user.id) === String(req.params.id)) throw new Error('Cannot delete yourself');
+    const u = await User.findById(req.params.id);
+    if (!u) return res.status(404).json({ message: 'Not found' });
 
-  const secret = process.env.JWT_SECRET;
-  const token = jwt.sign({ sub: String(u._id), purpose: "verify" }, secret, { expiresIn: "7d" });
-  const link = `${process.env.SERVER_PUBLIC_URL || "http://localhost:5001"}/api/auth/verify?token=${token}`;
+    await Registration.deleteMany({ user: u._id });
+    await VendorRequest.deleteMany({ vendor: u._id });
+    const created = await Event.find({ creator: u._id });
+    for (const ev of created) await cascadeDeleteEvent(ev, { notify: true });
 
-  // As requested: print in dev terminal
-  console.log(`✉️  [SMTP] CampusConnect — Verify your email -> ${u.email}`);
-  console.log(`🔗 [VERIFY] Link for ${u.email}: ${link} (requested by: admin)`);
-
-  res.json({ ok: true, sent: true });
+    await u.deleteOne();
+    res.json({ ok: true });
+  } catch (e) { next(e); }
 }
 
-export async function changeRole(req, res) {
-  const { id } = req.params;
-  const { role } = req.body || {};
-  const newRole = String(role || "").toLowerCase();
-
-  if (!["staff", "ta", "professor"].includes(newRole)) {
-    return res.status(400).json({ message: "Role must be staff, ta, or professor" });
-  }
-
-  const u = await User.findById(id);
-  if (!u) return res.status(404).json({ message: "User not found" });
-
-  u.role = newRole;
-  u.verified = false;
-  u.mustVerifyViaEmail = true;
-  await u.save();
-
-  const secret = process.env.JWT_SECRET;
-  const token = jwt.sign({ sub: String(u._id), purpose: "verify" }, secret, { expiresIn: "7d" });
-  const link = `${process.env.SERVER_PUBLIC_URL || "http://localhost:5001"}/api/auth/verify?token=${token}`;
-  console.log(`🔄 [ROLE CHANGE] ${u.email} -> ${newRole}`);
-  console.log(`🔗 [VERIFY] Link for ${u.email}: ${link} (requested by: change-role)`);
-
-  res.json({ ok: true, role: u.role, verified: u.verified });
+// Events
+export async function forceDeleteEvent(req, res, next) {
+  try {
+    const ev = await Event.findById(req.params.id);
+    if (!ev) return res.status(404).json({ message: 'Not found' });
+    await cascadeDeleteEvent(ev, { notify: true });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
 }
 
-export async function deleteUser(req, res) {
-  const { id } = req.params;
-  if (String(id) === String(req.user.id)) {
-    return res.status(400).json({ message: "You cannot delete yourself" });
-  }
-  const u = await User.findByIdAndDelete(id);
-  if (!u) return res.status(404).json({ message: "User not found" });
-  // TODO: cascade deletions if required
-  res.json({ ok: true });
+// Admin Registrations
+export async function listAllRegistrations(req, res, next) {
+  try {
+    const email = String(req.query.email || '').toLowerCase();
+    const q = email ? { email } : {};
+    const regs = await Registration.find(q)
+      .populate('event')
+      .populate('user', 'email role firstName lastName name')
+      .lean();
+    res.json({ total: regs.length, registrations: regs });
+  } catch (e) { next(e); }
 }
 
-/* -------- Registrations (Admin view) -------- */
-
-export async function listAllRegistrations(_req, res) {
-  if (!RegistrationModel) {
-    RegistrationModel = await lazy("../models/Registration.js", ["Registration"]);
-  }
-  if (!RegistrationModel) return res.json({ registrations: [] });
-
-  const regs = await RegistrationModel.find({})
-    .populate("event", "name type startDate endDate")
-    .populate("user", "firstName lastName email role")
-    .lean();
-
-  const shaped = regs.map((r) => ({
-    _id: r._id,
-    eventName: r.event?.name,
-    eventType: r.event?.type,
-    when:
-      r.event?.startDate && r.event?.endDate
-        ? `${dayjs(r.event.startDate).format("YYYY-MM-DD")} → ${dayjs(r.event.endDate).format(
-            "YYYY-MM-DD"
-          )}`
-        : null,
-    userName: [r.user?.firstName, r.user?.lastName].filter(Boolean).join(" "),
-    email: r.user?.email,
-    role: r.user?.role,
-  }));
-
-  res.json({ registrations: shaped });
-}
-
-export async function deleteRegistration(req, res) {
-  if (!RegistrationModel) RegistrationModel = await lazy("../models/Registration.js", ["Registration"]);
-  if (!RegistrationModel) return res.status(404).json({ message: "Registration model missing" });
-
-  const { id } = req.params;
-  const r = await RegistrationModel.findByIdAndDelete(id);
-  if (!r) return res.status(404).json({ message: "Registration not found" });
-  res.json({ ok: true });
-}
-
-/* -------- Vendor Requests (safe stubs if model missing) -------- */
-
-export async function listVendorRequests(_req, res) {
-  if (!VendorRequestModel) VendorRequestModel = await lazy("../models/VendorRequest.js", ["VendorRequest"]);
-  if (!VendorRequestModel) return res.json({ requests: [] });
-  const items = await VendorRequestModel.find({}).lean();
-  res.json({ requests: items });
-}
-export async function acceptVendorRequest(req, res) {
-  if (!VendorRequestModel) VendorRequestModel = await lazy("../models/VendorRequest.js", ["VendorRequest"]);
-  if (!VendorRequestModel) return res.json({ ok: true });
-  const { id } = req.params;
-  await VendorRequestModel.findByIdAndUpdate(id, { status: "accepted" });
-  res.json({ ok: true });
-}
-export async function rejectVendorRequest(req, res) {
-  if (!VendorRequestModel) VendorRequestModel = await lazy("../models/VendorRequest.js", ["VendorRequest"]);
-  if (!VendorRequestModel) return res.json({ ok: true });
-  const { id } = req.params;
-  await VendorRequestModel.findByIdAndUpdate(id, { status: "rejected" });
-  res.json({ ok: true });
+export async function deleteRegistrationAdmin(req, res, next) {
+  try {
+    const reg = await Registration.findById(req.params.id).populate('user').populate('event');
+    if (!reg) return res.status(404).json({ message: 'Not found' });
+    await reg.deleteOne();
+    try {
+      await sendMail(reg.user.email, 'Registration deleted',
+        `<p>Your registration for <b>${reg.event?.title || 'an event'}</b> was deleted by admin.</p>`);
+    } catch {}
+    res.json({ ok: true });
+  } catch (e) { next(e); }
 }

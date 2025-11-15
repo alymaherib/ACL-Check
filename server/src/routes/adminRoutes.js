@@ -1,34 +1,32 @@
-// server/src/routes/adminRoutes.js
 import { Router } from "express";
-import { requireAuth } from "../middleware/auth.js";
-import { requireRole } from "../middleware/requireRole.js";
-import * as ctrl from "../controllers/adminController.js";
-import { deleteEventWithRules } from "../controllers/eventOfficeController.js";
+import { auth } from "../middleware/auth.js";
+import requireRole, { Roles } from "../middleware/requireRole.js";
+import {
+  listUsers, toggleBlock, toggleVerify, resendVerification,
+  changeRole, deleteUser, forceDeleteEvent, createUserByAdmin,
+  listAllRegistrations, deleteRegistrationAdmin
+} from "../controllers/adminController.js";
+import { listAllVendorRequests } from "../controllers/vendorRequestController.js";
 
 const r = Router();
-r.use(requireAuth, requireRole("admin"));
+r.use(auth, requireRole(Roles.ADMIN));
 
-/** Users */
-r.get("/users", ctrl.listUsers);
-r.post("/create-operator", ctrl.createOperator);
-r.patch("/users/:id/block", ctrl.blockUser(true));
-r.patch("/users/:id/unblock", ctrl.blockUser(false));
-r.patch("/users/:id/verify", ctrl.verifyUser(true));
-r.patch("/users/:id/unverify", ctrl.verifyUser(false));
-r.post("/users/:id/resend-verification", ctrl.resendVerification);
-r.patch("/users/:id/change-role", ctrl.changeRole);
-r.delete("/users/:id", ctrl.deleteUser);
+r.get("/users", listUsers);
+r.post("/users", createUserByAdmin);
+r.post("/users/:id/block", toggleBlock);
+r.post("/users/:id/verify", toggleVerify);
+r.post("/users/:id/resend", resendVerification);
+r.post("/users/:id/role", changeRole);
+r.delete("/users/:id", deleteUser);
 
-/** Registrations (admin view) */
-r.get("/registrations", ctrl.listAllRegistrations);
-r.delete("/registrations/:id", ctrl.deleteRegistration);
+// events
+r.delete("/events/:id", forceDeleteEvent);
 
-/** Vendor requests (admin view) */
-r.get("/vendor-requests", ctrl.listVendorRequests);
-r.post("/vendor-requests/:id/accept", ctrl.acceptVendorRequest);
-r.post("/vendor-requests/:id/reject", ctrl.rejectVendorRequest);
+// registrations
+r.get("/registrations", listAllRegistrations);
+r.delete("/registrations/:id", deleteRegistrationAdmin);
 
-/** Events — delete (same rule as EO) */
-r.delete("/events/:id", deleteEventWithRules);
+// shared vendor queue
+r.get("/vendor-requests", listAllVendorRequests);
 
 export default r;

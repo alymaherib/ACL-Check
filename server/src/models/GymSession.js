@@ -1,20 +1,17 @@
-import mongoose from "mongoose";
-const { Schema, Types } = mongoose;
+import mongoose from 'mongoose';
+const { Schema } = mongoose;
 
-const GYM_TYPES = ["yoga", "pilates", "aerobics", "zumba", "cross circuit", "kick-boxing"];
-
-const gymSchema = new Schema(
+const gymSessionSchema = new Schema(
   {
-    type: { type: String, enum: GYM_TYPES, required: true },
-    startAt: { type: Date, required: true },
-    endAt: { type: Date, required: true },
-    duration: { type: Number, required: true }, // minutes
+    type: { type: String, required: true, trim: true },
+    date: { type: Date, required: true },
+    durationMinutes: { type: Number, required: true, min: 15, max: 240 },
     maxParticipants: { type: Number, required: true, min: 1 },
-    createdBy: { type: Types.ObjectId, ref: "User" },
+    createdBy: { type: mongoose.Types.ObjectId, ref: 'User', required: true }
   },
   { timestamps: true }
 );
 
-gymSchema.index({ startAt: 1, type: 1 });
-
-export const GymSession = mongoose.models.GymSession || mongoose.model("GymSession", gymSchema);
+gymSessionSchema.index({ date: 1 });
+export const GymSession = mongoose.model('GymSession', gymSessionSchema);
+export default GymSession;

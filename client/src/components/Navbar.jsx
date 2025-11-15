@@ -1,63 +1,63 @@
-import React from "react";
 import { NavLink } from "react-router-dom";
-import { useAuth } from "../context/AuthContext.jsx";
-import StatusPill from "./StatusPill.jsx"; // <-- important: exact casing + .jsx
+import { useAuth } from "../auth/AuthContext.jsx";
+import { Roles, Academic } from "../utils/role.js";
 
-export default function Navbar() {
+export default function Navbar(){
   const { user, logout } = useAuth();
-
+  const link = (to,txt)=> <NavLink to={to} className={({isActive})=> isActive? 'active': ''}>{txt}</NavLink>;
   return (
-    <nav
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 18,
-        padding: "12px 16px",
-        borderBottom: "1px solid #1e2a3f",
-        background: "#0b1426"
-      }}
-    >
-      <NavLink to="/" style={{ color: "#cfe1ff", fontWeight: 700 }}>
-        CampusConnect3
-      </NavLink>
-
-      <NavLink to="/" style={linkStyle}>
-        Home
-      </NavLink>
-
-      <div style={{ marginLeft: "auto", display: "flex", gap: 12, alignItems: "center" }}>
-        {user ? (
-          <>
-            <span style={{ color: "#bcd2ff" }}>{user.email}</span>
-            <StatusPill role={user.role} />
-            <button onClick={logout} style={logoutBtn}>
-              Log out
-            </button>
-          </>
-        ) : (
-          <>
-            <NavLink to="/login" style={linkStyle}>
-              Log in
-            </NavLink>
-            <NavLink to="/signup" style={linkStyle}>
-              Sign up
-            </NavLink>
-          </>
-        )}
+    <div className="nav">
+      <div className="container" style={{display:'flex',gap:12,alignItems:'center',justifyContent:'space-between'}}>
+        <div style={{display:'flex',gap:8,alignItems:'center'}}>
+          <span style={{fontWeight:900}}>🎓 CampusConnect3</span>
+          {!user && (<>
+            {link('/','Home')}
+            {link('/login','Login')}
+            {link('/signup','Sign up')}
+            {link('/contact','Contact')}
+          </>)}
+          {user && (<>
+            {Academic.has(user.role) && <>
+              {link('/events','Events')}
+              {link('/gym','Gym')}
+              {link('/registrations','My registrations')}
+              {user.role==='student' && link('/courts','Courts')}
+            </>}
+            {user.role===Roles.VENDOR && <>
+              {link('/vendor','Vendor')}
+              {link('/vendor/bazaars','Bazaars')}
+              {link('/vendor/platform','Platform')}
+              {link('/vendor/requests','My requests')}
+            </>}
+            {user.role===Roles.PROFESSOR && <>
+              {link('/prof/workshops/create','Create workshop')}
+              {link('/prof/workshops/mine','My workshops')}
+              {link('/prof/workshops/edit','Edit workshops')}
+            </>}
+            {user.role===Roles.EVENT_OFFICE && <>
+              {link('/eo','EO')}
+              {link('/eo/events','Events manage')}
+              {link('/eo/vendor-queue','Vendor queue')}
+              {link('/eo/workshops','Workshop queue')}
+              {link('/eo/gym','Gym manage')}
+              {link('/eo/events/create','Create event')}
+            </>}
+            {user.role===Roles.ADMIN && <>
+              {link('/admin','Admin')}
+              {link('/admin/users','Users')}
+              {link('/admin/events','Events')}
+              {link('/admin/registrations','Registrations')}
+              {link('/admin/vendor-queue','Vendor queue')}
+              {link('/admin/create-user','Create user')}
+            </>}
+            {user.role!==Roles.ADMIN && link('/contact','Contact')}
+          </>)}
+        </div>
+        <div>
+          {user && <span className="small">Hi, {user.firstName||user.email} <span className="badge">{user.role}</span></span>}
+          {user && <button style={{marginLeft:10}} onClick={logout}>Logout</button>}
+        </div>
       </div>
-    </nav>
+    </div>
   );
 }
-
-const linkStyle = ({ isActive }) => ({
-  color: isActive ? "#dfe9ff" : "#9dbaf2",
-  textDecoration: "none"
-});
-const logoutBtn = {
-  background: "#1e2a44",
-  color: "#eaf1ff",
-  border: "1px solid #2a3a5c",
-  borderRadius: 10,
-  padding: "6px 10px",
-  cursor: "pointer"
-};

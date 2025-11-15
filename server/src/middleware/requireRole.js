@@ -1,12 +1,14 @@
-/** Usage: requireRole('admin') or requireRole(Roles.ADMIN, Roles.EVENT_OFFICE) */
-export function requireRole(...roles) {
-  /** Allow array or varargs */
-  const allowed = roles.flat();
+import { Roles } from '../models/User.js';
+
+export function requireRole(...allowed) {
+  const allowedLower = allowed.map(r => r.toString().toLowerCase());
   return (req, res, next) => {
-    if (!req.user?.role) return res.status(401).json({ message: "Unauthorized" });
-    if (!allowed.includes(req.user.role)) {
-      return res.status(403).json({ message: "Forbidden (role)" });
-    }
+    const role = (req.user?.role || "").toString().toLowerCase();
+    if (!role) return res.status(401).json({ message: "Unauthorized" });
+    if (!allowedLower.includes(role)) return res.status(403).json({ message: "Forbidden: insufficient role" });
     next();
   };
 }
+
+export { Roles };
+export default requireRole;

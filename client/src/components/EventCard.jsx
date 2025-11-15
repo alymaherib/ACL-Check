@@ -1,18 +1,17 @@
-import React from "react";
+import { fmtDT } from "../utils/format.js";
+import Tag from "./Tag.jsx";
 
-export default function EventCard({ title, date, location, status, description }) {
+const typeEmoji = { workshop:'🎓', trip:'🚌', bazaar:'🛍️', platform:'🧱', conference:'🧪' };
+
+export default function EventCard({ ev, onOpen }){
   return (
-    <div className="card" style={{ minWidth: 260, flex: "1 1 260px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-        <strong>{title}</strong>
-        <span className="pill">{status}</span>
+    <div className="card" onClick={()=>onOpen?.(ev)} style={{cursor:'pointer'}}>
+      <div style={{display:'flex',justifyContent:'space-between',gap:12,alignItems:'center'}}>
+        <div style={{fontWeight:800,fontSize:18}}>{typeEmoji[ev.type]||'🎭'} {ev.title}</div>
+        <Tag type={ev.status==='upcoming'?'ok':ev.status==='live'?'warn':'bad'}>{ev.status}</Tag>
       </div>
-      {date && <div className="p-muted" style={{ marginTop: 6 }}>{String(date)}</div>}
-      {location && <div className="p-muted">{location}</div>}
-      {description && <p style={{ marginTop: 10 }}>{description}</p>}
-      <div style={{ marginTop: 10 }}>
-        <button className="btn">Details</button>
-      </div>
+      <div className="small">{fmtDT(ev.startAt)} → {fmtDT(ev.endAt)} • {ev.location||'TBA'}</div>
+      {ev.description && <div style={{marginTop:6,opacity:.9}}>{ev.description}</div>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
-import { http } from "./http";
-export const apiMyRegistrations = () =>
-  http.get("/api/registrations/my").then((r) => r.data);
+import { get, post, del } from './http.js';
+export const mine = ()=> get('/registrations/mine');
+export const create = (body)=> post('/registrations', body);
+export const remove = (id)=> del(`/registrations/${id}`);

@@ -1,60 +1,32 @@
-import nodemailer from "nodemailer";
+import nodemailer from 'nodemailer';
 
-let transport; // lazy init
+const secure = String(process.env.SMTP_SECURE || '').toLowerCase() === 'true';
+const port = Number(process.env.SMTP_PORT || (secure ? 465 : 587));
 
-function buildTransport() {
-  const {
-    FORCE_SMTP,
-    DEV_EMAIL_MODE,
-    SMTP_HOST,
-    SMTP_PORT,
-    SMTP_SECURE,
-    SMTP_USER,
-    SMTP_PASS,
-    SMTP_IGNORE_TLS_ERRORS,
-    FROM_EMAIL,
-  } = process.env;
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST || 'smtp.mail.yahoo.com',
+  port,
+  secure, // true for 465, false for 587
+  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  tls: { rejectUnauthorized: String(process.env.SMTP_IGNORE_TLS_ERRORS || '').toLowerCase() !== 'true' ? true : false }
+});
 
-  const forceSmtp = String(FORCE_SMTP || "").toLowerCase() === "true";
-  const devConsole = String(DEV_EMAIL_MODE || "").toLowerCase() === "console";
-
-  if (!forceSmtp && devConsole) {
-    // console mode
-    return null;
+export async function sendMail(to, subject, html) {
+  if (process.env.NODE_ENV !== 'production') {
+    console.log('📧 [DEV] Email preview');
+    console.log('→ To:', to);
+    console.log('→ Subject:', subject);
+    console.log('→ HTML:', html);
   }
-
-  const opts = {
-    host: SMTP_HOST,
-    port: Number(SMTP_PORT || 587),
-    secure: String(SMTP_SECURE || "false").toLowerCase() === "true",
-    auth: SMTP_USER && SMTP_PASS ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
-    tls: {},
-  };
-  if (String(SMTP_IGNORE_TLS_ERRORS || "").toLowerCase() === "true") {
-    opts.tls = { rejectUnauthorized: false };
-  }
-  return nodemailer.createTransport(opts);
-}
-
-/** Send email (console fallback in dev) */
-export async function sendEmail({ to, subject, html, text }) {
-  const from = process.env.FROM_EMAIL || "CampusConnect <no-reply@localhost>";
-  if (!transport) transport = buildTransport();
-
-  const payload = { from, to, subject, html, text };
-
-  // console mode or missing SMTP -> log only
-  if (!transport) {
-    console.log("✉️  [DEV EMAIL] would send:", {
-      to,
-      subject,
-      from,
-      preview: (html || text || "").slice(0, 240) + "...",
+  try {
+    await transporter.sendMail({
+      from: process.env.FROM_EMAIL || process.env.SMTP_USER || 'no-reply@campusconnect3',
+      to, subject, html
     });
-    return { ok: true, dev: true };
+  } catch (err) {
+    console.log('📧 Email send error:', err.message);
+    if (process.env.NODE_ENV === 'production') throw err;
   }
-
-  const info = await transport.sendMail(payload);
-  console.log(`✉️  [SMTP] ${subject} -> ${to} (messageId=${info.messageId})`);
-  return { ok: true, messageId: info.messageId };
 }
+
+export const sendEmail = sendMail;

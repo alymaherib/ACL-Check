@@ -1,30 +1,56 @@
-// server/src/controllers/gymController.js
-import dayjs from "dayjs";
-import { GymSession } from "../models/GymSession.js";
+import dayjs from 'dayjs';
+import { GymSession } from '../models/GymSession.js';
+import { Roles } from '../models/User.js';
 
-/**
- * Academic read-only daily schedule
- * GET /api/gym/schedule?date=YYYY-MM-DD
- */
-export async function getScheduleByDate(req, res) {
-  const date = req.query.date || dayjs().format("YYYY-MM-DD");
+export async function createSession(req, res, next) {
+  try {
+    const { type, date, durationMinutes, maxParticipants } = req.body;
+    if (dayjs(date).isBefore(dayjs())) throw new Error('Cannot create sessions in the past');
+    const s = await GymSession.create({ type, date, durationMinutes, maxParticipants, createdBy: req.user.id });
+    res.status(201).json(s);
+  } catch (e) { next(e); }
+}
 
-  const start = dayjs(date).startOf("day").toDate();
-  const end = dayjs(date).endOf("day").toDate();
+export async function updateSession(req, res, next) {
+  try {
+    const s = await GymSession.findById(req.params.id);
+    if (!s) return res.status(404).json({ message: 'Not found' });
+    if (dayjs(s.date).isBefore(dayjs())) throw new Error('Cannot edit a started session');
 
-  const items = await GymSession.find({ startAt: { $gte: start, $lte: end } })
-    .select("type startAt endAt duration maxParticipants")
-    .sort({ startAt: 1 })
-    .lean();
+    const { date, durationMinutes } = req.body;
+    if (date && dayjs(date).isBefore(dayjs())) throw new Error('New date cannot be past');
+    if (date) s.date = date;
+    if (durationMinutes) s.durationMinutes = durationMinutes;
+    await s.save();
+    res.json(s);
+  } catch (e) { next(e); }
+}
 
-  const sessions = items.map((s) => ({
-    _id: s._id,
-    type: s.type,
-    time: dayjs(s.startAt).format("HH:mm"),
-    date: dayjs(s.startAt).format("YYYY-MM-DD"),
-    duration: s.duration,
-    maxParticipants: s.maxParticipants,
-  }));
+export async function deleteSession(req, res, next) {
+  try {
+    const s = await GymSession.findById(req.params.id);
+    if (!s) return res.status(404).json({ message: 'Not found' });
+    if (dayjs(s.date).isBefore(dayjs())) throw new Error('Cannot delete a started session');
+    await s.deleteOne();
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+}
 
-  res.json({ sessions });
+export async function listSessions(req, res, next) {
+  try {
+    const { month, day } = req.query; // month: YYYY-MM, day: YYYY-MM-DD
+    const q = {};
+    if (month) {
+      const start = dayjs(`${month}-01T00:00:00`);
+      const end = start.add(1, 'month');
+      q.date = { $gte: start.toDate(), $lt: end.toDate() };
+    }
+    if (day) {
+      const start = dayjs(`${day}T00:00:00`);
+      const end = start.add(1, 'day');
+      q.date = { $gte: start.toDate(), $lt: end.toDate() };
+    }
+    const items = await GymSession.find(q).sort({ date: 1 }).lean();
+    res.json(items);
+  } catch (e) { next(e); }
 }

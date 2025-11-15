@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
-import { requireRole } from "../middleware/requireRole.js";
-import { Roles } from "../models/User.js";
-import { myEvents } from "../controllers/vendorController.js";
+import requireRole, { Roles } from "../middleware/requireRole.js";
+import { myEvents, listBazaarsForVendor } from "../controllers/vendorController.js";
 
 const r = Router();
 r.use(requireAuth, requireRole(Roles.VENDOR));
 
-r.get("/my-events", myEvents);
+r.get("/bazaars", listBazaarsForVendor);
+r.get("/me/events", myEvents);
 
 export default r;

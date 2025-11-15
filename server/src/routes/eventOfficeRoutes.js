@@ -1,34 +1,19 @@
-import { Router } from "express";
-import { requireAuth } from "../middleware/auth.js";
-import { requireRole } from "../middleware/requireRole.js";
-import { Roles } from "../models/User.js";
+import { Router } from 'express';
+import { auth } from '../middleware/auth.js';
+import requireRole, { Roles } from '../middleware/requireRole.js';
 import {
-  createBazaar, createTrip, createConference,
-  patchBazaar, patchTrip, patchConference,
-  listEO, createSession, deleteSession, updateSession,
-  deleteEventWithRules,
-} from "../controllers/eventOfficeController.js";
+  createEvent, editEvent, deleteEventEO, decideWorkshop, listWorkshopQueue
+} from '../controllers/eventOfficeController.js';
 
 const r = Router();
-r.use(requireAuth, requireRole(Roles.EVENT_OFFICE, Roles.ADMIN));
+r.use(auth, requireRole(Roles.EVENT_OFFICE));
 
-/** Create events */
-r.post("/bazaars", createBazaar);
-r.post("/trips", createTrip);
-r.post("/conferences", createConference);
+r.post('/events', createEvent);
+r.put('/events/:id', editEvent);
+r.delete('/events/:id', deleteEventEO);
 
-/** Edit events */
-r.patch("/bazaars/:id", patchBazaar);
-r.patch("/trips/:id", patchTrip);
-r.patch("/conferences/:id", patchConference);
-
-/** Delete event (zero-registrations rule; also handles vendor/workshop side-effects) */
-r.delete("/events/:id", deleteEventWithRules);
-
-/** Gym manage */
-r.get("/gym", listEO);
-r.post("/gym", createSession);
-r.patch("/gym/:id", updateSession);
-r.delete("/gym/:id", deleteSession);
+// workshop queue
+r.get('/workshops/queue', listWorkshopQueue);
+r.post('/workshops/:id/decision', decideWorkshop);
 
 export default r;

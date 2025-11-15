@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
-import { requireRole } from "../middleware/requireRole.js";
-import { Roles } from "../models/User.js";
+import requireRole, { Roles } from "../middleware/requireRole.js";
 import { createWorkshopRequest, editWorkshopRequest, myWorkshopRequests } from "../controllers/workshopController.js";
 
 const r = Router();

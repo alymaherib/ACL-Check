@@ -1,14 +1,16 @@
 import { Router } from "express";
-import { requireAuth } from "../middleware/auth.js";
-import { requireRole } from "../middleware/requireRole.js";
-import { Roles } from "../models/User.js";
-import { getAvailability, reserveSlot, unreserveSlot } from "../controllers/courtsController.js";
+import { auth } from "../middleware/auth.js";
+import requireRole, { Roles } from "../middleware/requireRole.js";
+import { getCourtOccupancy, reserveCourtSlot, cancelCourtReservation, myTodayReservations } from "../controllers/courtsController.js";
 
-const router = Router();
-router.use(requireAuth);
+const ACADEMIC = [Roles.STUDENT, Roles.STAFF, Roles.TA, Roles.PROFESSOR];
 
-router.get("/availability", requireRole(Roles.STUDENT), getAvailability);
-router.post("/reserve", requireRole(Roles.STUDENT), reserveSlot);
-router.delete("/reserve/:id", requireRole(Roles.STUDENT), unreserveSlot);
+const r = Router();
+r.use(auth);
 
-export default router;
+r.get("/occupancy", requireRole(...ACADEMIC), getCourtOccupancy);
+r.get("/mine/today", requireRole(Roles.STUDENT), myTodayReservations);
+r.post("/reserve", requireRole(...ACADEMIC), reserveCourtSlot);
+r.delete("/reservations/:id", requireRole(...ACADEMIC), cancelCourtReservation);
+
+export default r;

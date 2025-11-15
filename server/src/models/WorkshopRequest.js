@@ -1,34 +1,29 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 const { Schema, Types } = mongoose;
 
-const STATUS = ["pending", "accepted", "rejected"];
+const wrSchema = new Schema({
+  createdBy: { type: Types.ObjectId, ref: 'User', required: true },
+  title: { type: String, required: true, trim: true },
+  location: { type: String, enum: ['GUC Cairo','GUC Berlin'], required: true },
+  shortDescription: { type: String },
+  fullAgenda: { type: String },
+  faculty: { type: String },
+  professors: [{ type: String }],
+  requiredBudget: { type: Number },
+  fundingSource: { type: String },
+  extraResources: { type: String },
+  capacity: { type: Number, min: 1 },
+  startAt: { type: Date, required: true },
+  endAt:   { type: Date, required: true },
+  registrationDeadline: { type: Date, required: true },
 
-const workshopRequestSchema = new Schema(
-  {
-    title: { type: String, required: true, trim: true },
-    location: { type: String },
-    startAt: { type: Date },
-    endAt: { type: Date },
-    shortDescription: { type: String },
-    fullAgenda: { type: String },
+  status: { type: String, enum: ['pending','accepted','rejected'], default: 'pending' },
+  statusNote: { type: String },
 
-    faculty: { type: String },
-    professors: [{ type: Types.ObjectId, ref: "User" }],
+  publishedEvent: { type: Types.ObjectId, ref: 'Event' }
+}, { timestamps: true });
 
-    requiredBudget: { type: Number },
-    fundingSource: { type: String },
-    extraResources: { type: String },
+wrSchema.index({ createdBy: 1 });
 
-    capacity: { type: Number },
-    registrationDeadline: { type: Date },
-
-    createdBy: { type: Types.ObjectId, ref: "User", required: true }, // professor
-    status: { type: String, enum: STATUS, default: "pending" },
-  },
-  { timestamps: true }
-);
-
-workshopRequestSchema.index({ createdBy: 1, status: 1, createdAt: -1 });
-
-export const WorkshopRequest =
-  mongoose.models.WorkshopRequest || mongoose.model("WorkshopRequest", workshopRequestSchema);
+export const WorkshopRequest = mongoose.model('WorkshopRequest', wrSchema);
+export default WorkshopRequest;

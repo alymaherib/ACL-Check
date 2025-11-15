@@ -1,46 +1,46 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 const { Schema, Types } = mongoose;
 
-const EVENT_TYPES = ["workshop", "trip", "bazaar", "platform", "conference"];
+export const EVENT_TYPES = ['workshop','trip','bazaar','platform','conference'];
 
-const eventSchema = new Schema(
-  {
-    type: { type: String, enum: EVENT_TYPES, required: true },
-    title: { type: String, required: true, trim: true },
+const eventSchema = new Schema({
+  type: { type: String, enum: EVENT_TYPES, required: true },
+  creator: { type: Types.ObjectId, ref: 'User' },
 
-    startAt: { type: Date },
-    endAt: { type: Date },
+  title: { type: String, required: true, trim: true },
+  location: { type: String },
+  description: { type: String },
 
-    location: { type: String },
-    description: { type: String },
+  startAt: { type: Date, required: true },
+  endAt: { type: Date, required: true },
 
-    // optional rich/event-specific
-    fullAgenda: { type: String },
-    faculty: { type: String },
-    professors: [{ type: Types.ObjectId, ref: "User" }],
+  capacity: { type: Number },
+  registrationDeadline: { type: Date },
 
-    registrationDeadline: { type: Date },
-    capacity: { type: Number },
-    price: { type: Number },
+  fullAgenda: { type: String },
+  faculty: { type: String },
+  professors: [{ type: String }],
+  website: { type: String },
+  requiredBudget: { type: Number },
+  fundingSource: { type: String },
+  extraResources: { type: String },
 
-    website: { type: String }, // for conference
-    requiredBudget: { type: Number },
-    fundingSource: { type: String },
-    extraResources: { type: String },
+  vendorRequestRef: { type: Types.ObjectId, ref: 'VendorRequest' },
+  locationCells: [{ type: String }],
+  boothSize: { type: String, enum: ['2x2','4x4'] },
 
-    // platform booth extras (when created from accepted vendor platform request)
-    vendorRequestRef: { type: Types.ObjectId, ref: "VendorRequest" },
-    boothSize: { type: String, enum: ["2x2", "4x4"] },
-    locationCells: [{ type: String }], // e.g. ["r1c3","r1c4"]
-
-    // request back-reference (for workshops accepted from a request)
-    requestRef: { type: Types.ObjectId, ref: "WorkshopRequest" },
-
-    createdBy: { type: Types.ObjectId, ref: "User" },
-  },
-  { timestamps: true }
-);
+  workshopRequestRef: { type: Types.ObjectId, ref: 'WorkshopRequest' }
+}, { timestamps: true });
 
 eventSchema.index({ type: 1, startAt: 1 });
+eventSchema.index({ title: 'text', description: 'text', faculty: 'text' });
 
-export const Event = mongoose.models.Event || mongoose.model("Event", eventSchema);
+eventSchema.virtual('status').get(function () {
+  const now = new Date();
+  if (this.startAt > now) return 'upcoming';
+  if (this.startAt <= now && this.endAt >= now) return 'live';
+  return 'past';
+});
+
+export const Event = mongoose.model('Event', eventSchema);
+export default Event;

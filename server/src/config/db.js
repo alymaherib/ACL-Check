@@ -1,11 +1,13 @@
 import mongoose from "mongoose";
 
-/** Connect once at server bootstrap */
 export async function connectDB() {
-  const uri = process.env.MONGO_URI;
-  if (!uri) throw new Error("MONGO_URI is not set");
-  mongoose.set("strictQuery", true);
-
-  await mongoose.connect(uri);
-  console.log("✅ MongoDB connected");
+  const uri = process.env.MONGO_URI || process.env.MONGO_URI_FALLBACK || "mongodb://127.0.0.1:27017/campusconnect3";
+  try {
+    mongoose.set("strictQuery", true);
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000, maxPoolSize: 10 });
+    console.log("✅ MongoDB connected");
+  } catch (err) {
+    console.error("❌ MongoDB connection error:", err.message);
+    throw err;
+  }
 }

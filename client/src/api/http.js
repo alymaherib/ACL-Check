@@ -1,23 +1,28 @@
 import axios from "axios";
 
-const baseURL =
-  import.meta.env.VITE_SERVER_URL?.replace(/\/$/, "") || "http://localhost:5001";
+const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5002';
+export const http = axios.create({ baseURL: baseURL + '/api', withCredentials: false });
 
-export const http = axios.create({
-  baseURL,
-  withCredentials: false
+http.interceptors.request.use(cfg=>{
+  const t = localStorage.getItem('cc3_token');
+  if(t) cfg.headers.Authorization = `Bearer ${t}`;
+  return cfg;
 });
 
-// token helpers
-export const setToken = (token) => {
-  if (token) localStorage.setItem("cc3_token", token);
-  else localStorage.removeItem("cc3_token");
-};
-const getToken = () => localStorage.getItem("cc3_token");
+http.interceptors.response.use(
+  r => r,
+  err => {
+    if(err?.response?.status === 401){
+      localStorage.removeItem('cc3_token');
+      alert('Session expired. Please log in again.');
+      window.location.href='/login';
+    }
+    return Promise.reject(err);
+  }
+);
 
-// attach token
-http.interceptors.request.use((config) => {
-  const token = getToken();
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
-});
+export const get = async (url, params) => (await http.get(url,{params})).data;
+export const post = async (url, body) => (await http.post(url, body)).data;
+export const patch = async (url, body) => (await http.patch(url, body)).data;
+export const put = async (url, body) => (await http.put(url, body)).data;
+export const del = async (url) => (await http.delete(url)).data;
